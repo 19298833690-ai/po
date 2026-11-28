@@ -311,7 +311,7 @@ private struct ResultDetailView: View {
             }
 
             Section("探针输入") {
-                if result.probe.definition.kind == .claudeNeedle {
+                if [.claudeNeedle, .kimiLongDocument].contains(result.probe.definition.kind) {
                     Text("长文已省略：\(result.probe.haystackCharacterCount) 字符，针值 \(result.probe.expectedAnswer ?? "未知")")
                 } else {
                     Text(result.probe.prompt)

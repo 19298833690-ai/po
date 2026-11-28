@@ -5,6 +5,10 @@ enum ModelFamily: String, CaseIterable, Identifiable, Codable, Sendable {
     case claude
     case glm
     case deepSeek
+    case qwen
+    case kimi
+    case gemini
+    case llama
 
     var id: String { rawValue }
 
@@ -14,6 +18,10 @@ enum ModelFamily: String, CaseIterable, Identifiable, Codable, Sendable {
         case .claude: "Claude"
         case .glm: "GLM"
         case .deepSeek: "DeepSeek"
+        case .qwen: "Qwen（通义千问）"
+        case .kimi: "Kimi"
+        case .gemini: "Gemini"
+        case .llama: "Llama"
         }
     }
 
@@ -23,6 +31,10 @@ enum ModelFamily: String, CaseIterable, Identifiable, Codable, Sendable {
         case .claude: "claude-3-5-sonnet-20241022"
         case .glm: "glm-4-plus"
         case .deepSeek: "deepseek-chat"
+        case .qwen: "qwen-plus"
+        case .kimi: "kimi-k2"
+        case .gemini: "gemini-2.5-pro"
+        case .llama: "llama-3.1-8b-instruct"
         }
     }
 }
@@ -32,6 +44,10 @@ enum APIProtocolKind: String, CaseIterable, Identifiable, Codable, Sendable {
     case anthropicNative
     case glmNative
     case deepSeekNative
+    case qwenNative
+    case kimiNative
+    case geminiNative
+    case llamaNative
 
     var id: String { rawValue }
 
@@ -41,6 +57,10 @@ enum APIProtocolKind: String, CaseIterable, Identifiable, Codable, Sendable {
         case .anthropicNative: "Anthropic Claude 原生模式"
         case .glmNative: "GLM 原生接口（预留）"
         case .deepSeekNative: "DeepSeek 原生接口（预留）"
+        case .qwenNative: "Qwen 原生接口（预留）"
+        case .kimiNative: "Kimi 原生接口（预留）"
+        case .geminiNative: "Gemini 原生接口（预留）"
+        case .llamaNative: "Llama 原生接口（预留）"
         }
     }
 
@@ -54,7 +74,7 @@ enum APIProtocolKind: String, CaseIterable, Identifiable, Codable, Sendable {
             "可填 https://host/v1，也可填完整的 /v1/chat/completions 地址"
         case .anthropicNative:
             "可填 https://host 或 https://host/v1，请求路径为 /v1/messages"
-        case .glmNative, .deepSeekNative:
+        case .glmNative, .deepSeekNative, .qwenNative, .kimiNative, .geminiNative, .llamaNative:
             "该原生协议当前仅保留扩展入口，请使用 OpenAI 兼容模式"
         }
     }
@@ -139,6 +159,13 @@ enum ProbeKind: String, Codable, Sendable {
     case claudeNeedle = "claude.needle"
     case glmChineseConstraints = "glm.chinese_constraints"
     case deepSeekCodeReasoning = "deepseek.code_reasoning"
+    case qwenCapability = "qwen.capability"
+    case kimiLongDocument = "kimi.long_document"
+    case kimiCitations = "kimi.citations"
+    case geminiVersionTimeline = "gemini.version_timeline"
+    case geminiReasoning = "gemini.reasoning"
+    case llamaVersionFeatures = "llama.version_features"
+    case llamaReasoningStyle = "llama.reasoning_style"
 }
 
 struct ProbeDefinition: Identifiable, Hashable, Codable, Sendable {

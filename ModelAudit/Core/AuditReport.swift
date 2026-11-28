@@ -38,7 +38,8 @@ enum ReportAnalyzer {
         )
 
         let needleFailures = results.filter {
-            $0.probe.definition.kind == .claudeNeedle && $0.evaluation.status == .failed
+            ($0.probe.definition.kind == .claudeNeedle || $0.probe.definition.kind == .kimiLongDocument) &&
+            $0.evaluation.status == .failed
         }
         if !needleFailures.isEmpty {
             let rounds = needleFailures.map { String($0.round) }.joined(separator: ", ")
@@ -72,10 +73,21 @@ enum ReportAnalyzer {
             ))
         }
 
+        let timelineValues = Set(results.compactMap { result in
+            result.probe.definition.kind == .geminiVersionTimeline ? result.evaluation.observedValue : nil
+        })
+        if timelineValues.count > 1 {
+            items.append(Suspicion(
+                title: "多轮 Gemini 版本时间线自述不一致",
+                detail: "不同轮次返回：\(timelineValues.sorted().joined(separator: ", "))。可能是路由变化，也可能是模型自述不稳定。"
+            ))
+        }
+
         let specificFailures = results.filter {
             $0.probe.definition.family != nil &&
             $0.probe.definition.kind != .knowledgeCutoff &&
             $0.probe.definition.kind != .claudeNeedle &&
+            $0.probe.definition.kind != .kimiLongDocument &&
             $0.evaluation.status == .failed
         }
         if !specificFailures.isEmpty {
@@ -181,7 +193,7 @@ enum ReportGenerator {
                 lines.append("报错：\(error)")
             }
             lines.append("探针输入：")
-            if result.probe.definition.kind == .claudeNeedle {
+            if [.claudeNeedle, .kimiLongDocument].contains(result.probe.definition.kind) {
                 lines.append("  <长文省略，共 \(result.probe.haystackCharacterCount) 字符；针值 \(result.probe.expectedAnswer ?? "未知")>")
             } else {
                 lines.append(result.probe.prompt)

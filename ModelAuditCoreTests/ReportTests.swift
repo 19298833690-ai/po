@@ -59,6 +59,38 @@ final class ReportTests: XCTestCase {
         XCTAssertTrue(items.contains { $0.title == "多轮知识截止自述不一致" })
     }
 
+    func testAnalyzerFindsKimiLongDocumentAndGeminiTimelineInstability() {
+        let configuration = AuditConfiguration(
+            apiKey: "secret",
+            targetModel: "gemini-2.5-pro",
+            modelFamily: .gemini,
+            rounds: 2
+        )
+        let kimi = ProbeCatalog.prepare(definition(.kimiLongDocument, family: .kimi), configuration: configuration)
+        let longFailure = ProbeResult(
+            round: 1,
+            probe: kimi,
+            response: ProviderResponse(content: "wrong", model: configuration.targetModel),
+            evaluation: Evaluation(status: .failed)
+        )
+        let timeline = ProbeCatalog.prepare(definition(.geminiVersionTimeline, family: .gemini), configuration: configuration)
+        let timelineResults = ["Gemini 2.5 Pro|2025-03|unknown", "Gemini 2.0 Flash|2025-02|unknown"].enumerated().map { index, value in
+            ProbeResult(
+                round: index + 1,
+                probe: timeline,
+                response: ProviderResponse(content: "", model: configuration.targetModel),
+                evaluation: Evaluation(status: .warning, observedValue: value)
+            )
+        }
+        let items = ReportAnalyzer.suspicions(
+            results: [longFailure] + timelineResults,
+            configuration: configuration
+        )
+        XCTAssertTrue(items.contains { $0.title == "长上下文埋针召回失败" })
+        XCTAssertTrue(items.contains { $0.title == "多轮 Gemini 版本时间线自述不一致" })
+        XCTAssertFalse(items.contains { $0.title == "模型专属能力探针未通过" && $0.detail.contains("Kimi 长文档") })
+    }
+
     func testReportContainsRawDataMetricsButNeverAPIKey() {
         let configuration = AuditConfiguration(apiKey: "super-secret-key", rounds: 1)
         let probe = ProbeCatalog.prepare(definition(.mathematics), configuration: configuration)

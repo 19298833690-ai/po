@@ -1,12 +1,12 @@
 # ModelAudit：AI 中转站模型纯度检测
 
-原生 SwiftUI iOS 17+ 应用，用多轮探针检查 GPT、Claude、GLM、DeepSeek 中转接口是否存在换模型、间歇路由或能力不符等疑点。仅使用 SwiftUI、Foundation 和原生 URLSession，无 CocoaPods、Swift Package 第三方依赖或复杂 SDK。
+原生 SwiftUI iOS 17+ 应用，用多轮探针检查 GPT、Claude、GLM、DeepSeek、Qwen（通义千问）、Kimi、Gemini、Llama 中转接口是否存在换模型、间歇路由或能力不符等疑点。仅使用 SwiftUI、Foundation 和原生 URLSession，无 CocoaPods、Swift Package 第三方依赖或复杂 SDK。
 
 ## 功能
 
 - OpenAI 兼容 `/v1/chat/completions`：Bearer 鉴权、SSE 流式响应、usage、tool calls。
 - Anthropic 原生 `/v1/messages`：`x-api-key`、`anthropic-version: 2023-06-01`、文档 citations、SSE 流式响应。
-- GLM 与 DeepSeek 原生协议保留明确扩展入口，当前在 UI 中禁用，避免误发不兼容请求。
+- GLM、DeepSeek、Qwen、Kimi、Gemini、Llama 原生协议保留明确扩展入口，当前在 UI 中禁用，避免误发不兼容请求。
 - 每轮采集 TTFT、总耗时、返回 model、输入/输出 tokens、原始内容、原始协议响应及错误。
 - 实时日志、逐项详情、汇总疑点，以及通过系统分享面板导出完整文本报告。
 - API Key 仅用于当前配置和请求，不主动持久化，也不会写入日志或报告。
@@ -21,6 +21,10 @@
 | Claude | 版本知识截止；原生 citations 或兼容模式引用标记；约 60,000 字符长文本随机埋针召回 |
 | GLM | 版本知识截止；中文条件推理、多约束和结构化输出 |
 | DeepSeek | 版本知识截止；递推代码静态推理 |
+| Qwen | 通义千问知识截止；中英混合理解、翻译、计算与多约束 JSON |
+| Kimi | Kimi 知识截止；约 120,000 字符长文档双证据召回；双来源引用标记 |
+| Gemini | 版本、发布日期与知识截止自述及多轮一致性；矩阵多步空间推理 |
+| Llama | 可识别版本的代际、参数规模、上下文与开放权重特征；固定格式简洁推理 |
 
 cutoff 只对少量可靠版本标识提供内置预期值。动态别名、未知版本与中转自定义名称会标为“需复核”，可在配置页填写期望 `YYYY-MM` 或 `YYYY-MM-DD` 开启自动比对。模型自述本身可能被伪造，不能单独证明真实模型。
 
@@ -66,4 +70,4 @@ CI 产物是**未签名 IPA**，不能直接安装；可用 Xcode、AltStore、S
 
 ## 原生协议扩展位置
 
-`ModelAudit/Core/ProviderAPI.swift` 的 `RequestFactory.makeRequest` 中，`glmNative` 和 `deepSeekNative` 分支是官方原生请求扩展点；流式响应解析也在同一文件按协议分流。新增协议后再启用对应 `isImplemented` 与 UI 选项。
+`ModelAudit/Core/ProviderAPI.swift` 的 `RequestFactory.makeRequest` 中，`glmNative`、`deepSeekNative`、`qwenNative`、`kimiNative`、`geminiNative`、`llamaNative` 分支是官方原生请求扩展点；流式响应解析也在同一文件按协议分流。新增协议后再启用对应 `isImplemented` 与 UI 选项。

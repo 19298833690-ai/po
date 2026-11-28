@@ -113,7 +113,7 @@ enum RequestFactory {
                 "messages": [["role": "user", "content": messageContent]]
             ]
 
-        case .glmNative, .deepSeekNative:
+        case .glmNative, .deepSeekNative, .qwenNative, .kimiNative, .geminiNative, .llamaNative:
             // Extension point: implement the official request and streaming schema here.
             throw ProviderError.unsupportedProtocol
         }
@@ -150,7 +150,7 @@ enum RequestFactory {
             } else {
                 path += "/v1/messages"
             }
-        case .glmNative, .deepSeekNative:
+        case .glmNative, .deepSeekNative, .qwenNative, .kimiNative, .geminiNative, .llamaNative:
             throw ProviderError.unsupportedProtocol
         }
 
@@ -165,7 +165,7 @@ enum RequestFactory {
 
     private static func maxTokens(for probe: PreparedProbe) -> Int {
         switch probe.definition.kind {
-        case .claudeNeedle: 128
+        case .claudeNeedle, .kimiLongDocument: 128
         case .gptToolCalling: 256
         case .mathematics, .randomFingerprint, .deepSeekCodeReasoning: 256
         default: 768
@@ -239,7 +239,7 @@ struct LiveProviderClient: ProviderClient, @unchecked Sendable {
                 firstTokenAt: startedAt + duration,
                 totalDuration: duration
             )
-        case .glmNative, .deepSeekNative:
+        case .glmNative, .deepSeekNative, .qwenNative, .kimiNative, .geminiNative, .llamaNative:
             throw ProviderError.unsupportedProtocol
         }
     }
@@ -274,7 +274,7 @@ struct LiveProviderClient: ProviderClient, @unchecked Sendable {
                 oldContentLength = anthropic.content.count
                 oldArgumentsLength = 0
                 try anthropic.consumeStreamEvent(json)
-            case .glmNative, .deepSeekNative:
+            case .glmNative, .deepSeekNative, .qwenNative, .kimiNative, .geminiNative, .llamaNative:
                 throw ProviderError.unsupportedProtocol
             }
 
@@ -303,7 +303,7 @@ struct LiveProviderClient: ProviderClient, @unchecked Sendable {
             return openAI.response(rawResponse: raw, firstTokenAt: firstTokenAt, totalDuration: duration)
         case .anthropicNative:
             return anthropic.response(rawResponse: raw, firstTokenAt: firstTokenAt, totalDuration: duration)
-        case .glmNative, .deepSeekNative:
+        case .glmNative, .deepSeekNative, .qwenNative, .kimiNative, .geminiNative, .llamaNative:
             throw ProviderError.unsupportedProtocol
         }
     }

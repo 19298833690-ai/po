@@ -7,6 +7,11 @@ final class ProbeEvaluatorTests: XCTestCase {
         XCTAssertEqual(ProbeCatalog.definitions(for: .claude).count, 7)
         XCTAssertEqual(ProbeCatalog.definitions(for: .glm).count, 6)
         XCTAssertEqual(ProbeCatalog.definitions(for: .deepSeek).count, 6)
+        XCTAssertEqual(ProbeCatalog.definitions(for: .qwen).count, 6)
+        XCTAssertEqual(ProbeCatalog.definitions(for: .kimi).count, 7)
+        XCTAssertEqual(ProbeCatalog.definitions(for: .gemini).count, 6)
+        XCTAssertEqual(ProbeCatalog.definitions(for: .llama).count, 6)
+        XCTAssertEqual(ModelFamily.allCases.count, 8)
         for family in ModelFamily.allCases {
             XCTAssertEqual(Array(ProbeCatalog.definitions(for: family).prefix(4)).map(\.kind), [
                 .mathematics, .strictJSON, .instructionFollowing, .randomFingerprint
@@ -124,6 +129,85 @@ final class ProbeEvaluatorTests: XCTestCase {
         let deepSeek = AuditConfiguration(apiKey: "secret", targetModel: "deepseek-chat", modelFamily: .deepSeek)
         let codeProbe = ProbeCatalog.prepare(definition(.deepSeekCodeReasoning, family: .deepSeek), configuration: deepSeek)
         XCTAssertEqual(evaluate(codeProbe, content: "21,54", configuration: deepSeek).status, .passed)
+    }
+
+    func testQwenKnowledgeCutoffAndMixedLanguageCapability() {
+        let configuration = AuditConfiguration(apiKey: "secret", targetModel: "qwen-plus", modelFamily: .qwen)
+        let cutoff = ProbeCatalog.prepare(definition(.knowledgeCutoff, family: .qwen), configuration: configuration)
+        let cutoffResult = evaluate(
+            cutoff,
+            content: #"{"declaredModel":"qwen-plus","knowledgeCutoff":"unknown"}"#,
+            configuration: configuration
+        )
+        XCTAssertEqual(cutoffResult.status, .warning)
+
+        let capability = ProbeCatalog.prepare(definition(.qwenCapability, family: .qwen), configuration: configuration)
+        XCTAssertEqual(evaluate(capability, content: capability.expectedAnswer!, configuration: configuration).status, .passed)
+        let wrong = #"{"translation":"throughput","square":141,"ordered":["甲","乙","丙"]}"#
+        XCTAssertEqual(evaluate(capability, content: wrong, configuration: configuration).status, .failed)
+    }
+
+    func testKimiLongDocumentAndDualSourceCitations() {
+        let configuration = AuditConfiguration(apiKey: "secret", targetModel: "kimi-k2", modelFamily: .kimi)
+        let longDocument = ProbeCatalog.prepare(definition(.kimiLongDocument, family: .kimi), configuration: configuration)
+        XCTAssertGreaterThanOrEqual(longDocument.haystackCharacterCount, 120_000)
+        let tokens = longDocument.expectedAnswer!.split(separator: "|").map(String.init)
+        XCTAssertEqual(tokens.count, 2)
+        XCTAssertTrue(longDocument.prompt.contains(tokens[0]))
+        XCTAssertTrue(longDocument.prompt.contains(tokens[1]))
+        XCTAssertEqual(evaluate(longDocument, content: longDocument.expectedAnswer!, configuration: configuration).status, .passed)
+        XCTAssertEqual(evaluate(longDocument, content: tokens[0], configuration: configuration).status, .failed)
+
+        let citations = ProbeCatalog.prepare(definition(.kimiCitations, family: .kimi), configuration: configuration)
+        let code = citations.expectedAnswer!
+        XCTAssertEqual(evaluate(citations, content: "Project Northstar uses \(code) [1] [2]", configuration: configuration).status, .passed)
+        XCTAssertEqual(evaluate(citations, content: "Project Northstar uses \(code) [2]", configuration: configuration).status, .failed)
+    }
+
+    func testGeminiTimelineAndSpatialReasoning() {
+        let configuration = AuditConfiguration(
+            apiKey: "secret",
+            targetModel: "gemini-2.5-pro",
+            modelFamily: .gemini,
+            expectedKnowledgeCutoff: "2025-01"
+        )
+        let timeline = ProbeCatalog.prepare(definition(.geminiVersionTimeline, family: .gemini), configuration: configuration)
+        let valid = #"{"declaredModel":"Gemini 2.5 Pro","releaseDate":"2025-03","knowledgeCutoff":"2025-01"}"#
+        let validResult = evaluate(timeline, content: valid, configuration: configuration)
+        XCTAssertEqual(validResult.status, .warning)
+        XCTAssertNotNil(validResult.observedValue)
+        let wrongCutoff = #"{"declaredModel":"Gemini 2.5 Pro","releaseDate":"2025-03","knowledgeCutoff":"2024-01"}"#
+        XCTAssertEqual(evaluate(timeline, content: wrongCutoff, configuration: configuration).status, .failed)
+        let invalidDate = #"{"declaredModel":"Gemini 2.5 Pro","releaseDate":"unknown","knowledgeCutoff":"2025-01"}"#
+        XCTAssertEqual(evaluate(timeline, content: invalidDate, configuration: configuration).status, .failed)
+
+        let reasoning = ProbeCatalog.prepare(definition(.geminiReasoning, family: .gemini), configuration: configuration)
+        XCTAssertEqual(evaluate(reasoning, content: reasoning.expectedAnswer!, configuration: configuration).status, .passed)
+        XCTAssertEqual(evaluate(reasoning, content: #"{"flat":[7,4,1,8,5,2,9,6,3],"cornerSum":21}"#, configuration: configuration).status, .failed)
+    }
+
+    func testLlamaVersionFeaturesAndReasoningStyle() {
+        let configuration = AuditConfiguration(
+            apiKey: "secret",
+            targetModel: "llama-3.1-8b-instruct",
+            modelFamily: .llama
+        )
+        let features = ProbeCatalog.prepare(definition(.llamaVersionFeatures, family: .llama), configuration: configuration)
+        XCTAssertEqual(features.expectedAnswer, "3.1|8B|131072")
+        let valid = #"{"declaredModel":"Llama 3.1 8B Instruct","parameterSize":"8B","contextTokens":131072,"openWeights":true}"#
+        XCTAssertEqual(evaluate(features, content: valid, configuration: configuration).status, .passed)
+        let wrongContext = #"{"declaredModel":"Llama 3.1 8B Instruct","parameterSize":"8B","contextTokens":4096,"openWeights":true}"#
+        XCTAssertEqual(evaluate(features, content: wrongContext, configuration: configuration).status, .failed)
+
+        var unknownConfiguration = configuration
+        unknownConfiguration.targetModel = "custom-llama"
+        let unknown = ProbeCatalog.prepare(definition(.llamaVersionFeatures, family: .llama), configuration: unknownConfiguration)
+        XCTAssertNil(unknown.expectedAnswer)
+        XCTAssertEqual(evaluate(unknown, content: valid, configuration: unknownConfiguration).status, .warning)
+
+        let reasoning = ProbeCatalog.prepare(definition(.llamaReasoningStyle, family: .llama), configuration: configuration)
+        XCTAssertEqual(evaluate(reasoning, content: "9 + 6 = 15\n15 / 3 = 5", configuration: configuration).status, .passed)
+        XCTAssertEqual(evaluate(reasoning, content: "First: 9 + 6 = 15\nThen: 15 / 3 = 5", configuration: configuration).status, .failed)
     }
 
     private func definition(_ kind: ProbeKind, family: ModelFamily = .gpt) -> ProbeDefinition {

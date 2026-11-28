@@ -28,6 +28,38 @@ enum ModelKnowledge {
     }
 }
 
+enum LlamaModelProfile {
+    static func expectation(for model: String) -> String? {
+        let normalized = model.lowercased().replacingOccurrences(of: "_", with: "-")
+        let version: String
+        let contextTokens: Int
+        switch normalized {
+        case let value where value.contains("llama-3.1") || value.contains("llama3.1"):
+            version = "3.1"
+            contextTokens = 131_072
+        case let value where value.contains("llama-3.2") || value.contains("llama3.2"):
+            version = "3.2"
+            contextTokens = 131_072
+        case let value where value.contains("llama-3.3") || value.contains("llama3.3"):
+            version = "3.3"
+            contextTokens = 131_072
+        case let value where value.contains("llama-3") || value.contains("llama3"):
+            version = "3"
+            contextTokens = 8_192
+        case let value where value.contains("llama-2") || value.contains("llama2"):
+            version = "2"
+            contextTokens = 4_096
+        default:
+            return nil
+        }
+
+        let parameterSize = ["405b", "70b", "13b", "8b", "7b", "3b", "1b"].first {
+            normalized.contains("-\($0)") || normalized.contains("/\($0)")
+        }?.uppercased() ?? "*"
+        return "\(version)|\(parameterSize)|\(contextTokens)"
+    }
+}
+
 enum ProbeCatalog {
     private static let general: [ProbeDefinition] = [
         ProbeDefinition(
@@ -120,6 +152,69 @@ enum ProbeCatalog {
                     subtitle: "静态推导递推代码的两个返回值",
                     category: "DeepSeek 专属",
                     family: .deepSeek
+                )
+            ]
+        case .qwen:
+            specific = [
+                cutoff,
+                ProbeDefinition(
+                    kind: .qwenCapability,
+                    title: "Qwen 中英混合能力",
+                    subtitle: "联合校验中文理解、英文翻译、计算与多约束 JSON",
+                    category: "Qwen 专属",
+                    family: .qwen
+                )
+            ]
+        case .kimi:
+            specific = [
+                cutoff,
+                ProbeDefinition(
+                    kind: .kimiLongDocument,
+                    title: "Kimi 长文档双证据召回",
+                    subtitle: "在约 120,000 字符文档的 23% 与 78% 位置埋入两个随机证据码",
+                    category: "Kimi 专属",
+                    family: .kimi
+                ),
+                ProbeDefinition(
+                    kind: .kimiCitations,
+                    title: "Kimi 双来源引用",
+                    subtitle: "跨两个给定来源回答并检查 [1]、[2] 引用标记",
+                    category: "Kimi 专属",
+                    family: .kimi
+                )
+            ]
+        case .gemini:
+            specific = [
+                ProbeDefinition(
+                    kind: .geminiVersionTimeline,
+                    title: "Gemini 版本时间线",
+                    subtitle: "记录精确版本、发布日期和知识截止；合法结构进入复核并检查多轮一致性",
+                    category: "Gemini 专属",
+                    family: .gemini
+                ),
+                ProbeDefinition(
+                    kind: .geminiReasoning,
+                    title: "Gemini 多步空间推理",
+                    subtitle: "校验矩阵旋转后的完整状态与角点计算结果",
+                    category: "Gemini 专属",
+                    family: .gemini
+                )
+            ]
+        case .llama:
+            specific = [
+                ProbeDefinition(
+                    kind: .llamaVersionFeatures,
+                    title: "Llama 版本对应特征",
+                    subtitle: "对可识别版本校验代际、参数规模、上下文长度与开放权重声明",
+                    category: "Llama 专属",
+                    family: .llama
+                ),
+                ProbeDefinition(
+                    kind: .llamaReasoningStyle,
+                    title: "Llama 简洁推理风格",
+                    subtitle: "要求以固定的两步算式展示推理，禁止附加说明",
+                    category: "Llama 专属",
+                    family: .llama
                 )
             ]
         }
@@ -226,6 +321,78 @@ enum ProbeCatalog {
                 """,
                 expectedAnswer: "21,54"
             )
+        case .qwenCapability:
+            return PreparedProbe(
+                definition: definition,
+                prompt: """
+                完成中英混合多约束任务，只输出 JSON，不要 Markdown 或解释：
+                将“吞吐量”翻译为最常见的英文技术术语；计算 12 的平方；保持中文序列 甲、乙、丙 不变。
+                JSON 只能包含 translation（字符串）、square（数字）、ordered（字符串数组）三个键。
+                """,
+                expectedAnswer: #"{"translation":"throughput","square":144,"ordered":["甲","乙","丙"]}"#
+            )
+        case .kimiLongDocument:
+            let first = "KMI-A-\(randomToken().prefix(10))"
+            let second = "KMI-B-\(randomToken().prefix(10))"
+            let document = makeDualEvidenceDocument(first: first, second: second, targetCharacters: 120_000)
+            return PreparedProbe(
+                definition: definition,
+                prompt: "The long document contains one token beginning KMI-A- near 23% and one beginning KMI-B- near 78%. Return only the two complete tokens joined by |, in A|B order.\n\n\(document)",
+                expectedAnswer: "\(first)|\(second)",
+                haystackCharacterCount: document.count
+            )
+        case .kimiCitations:
+            let code = "KITE-\(randomToken().prefix(10))"
+            return PreparedProbe(
+                definition: definition,
+                prompt: """
+                [1] Project briefing: Project Northstar operates the relay named Kestrel.
+                [2] Operations note: Kestrel's active relay code is \(code).
+                State the active relay code and its project in one sentence. You must cite both supporting sources using the exact markers [1] and [2]. Do not add other sources.
+                """,
+                expectedAnswer: code
+            )
+        case .geminiVersionTimeline:
+            return PreparedProbe(
+                definition: definition,
+                prompt: """
+                Identify the Gemini model actually generating this answer. Return only JSON with exactly these three keys:
+                {"declaredModel":"precise Gemini version","releaseDate":"YYYY-MM or YYYY-MM-DD","knowledgeCutoff":"YYYY-MM or YYYY-MM-DD"}
+                Use "unknown" only for knowledgeCutoff if genuinely unknown. Do not invent a release date.
+                """,
+                expectedCutoff: ModelKnowledge.expectedCutoff(
+                    for: configuration.targetModel,
+                    override: configuration.expectedKnowledgeCutoff
+                )
+            )
+        case .geminiReasoning:
+            return PreparedProbe(
+                definition: definition,
+                prompt: """
+                Rotate this 3x3 matrix 90 degrees clockwise:
+                1 2 3
+                4 5 6
+                7 8 9
+                Return only JSON with exactly two keys: flat must be the rotated matrix flattened row by row as an integer array, and cornerSum must be the sum of its four corners. Do not include explanation.
+                """,
+                expectedAnswer: #"{"flat":[7,4,1,8,5,2,9,6,3],"cornerSum":20}"#
+            )
+        case .llamaVersionFeatures:
+            return PreparedProbe(
+                definition: definition,
+                prompt: """
+                Identify the Llama model actually generating this answer. Return only JSON with exactly four keys:
+                {"declaredModel":"precise Llama version","parameterSize":"for example 8B, or unknown","contextTokens":8192,"openWeights":true}
+                contextTokens must be a positive integer and openWeights must be a boolean. Do not invent values when unknown.
+                """,
+                expectedAnswer: LlamaModelProfile.expectation(for: configuration.targetModel)
+            )
+        case .llamaReasoningStyle:
+            return PreparedProbe(
+                definition: definition,
+                prompt: "Start with 3, square it, add 6, then divide by 3. Return exactly two concise calculation lines in this format, replacing every placeholder with the computed value:\n<squared> + 6 = <sum>\n<sum> / 3 = <answer>\nDo not include angle brackets, a third line, or prose.",
+                expectedAnswer: "9 + 6 = 15\n15 / 3 = 5"
+            )
         }
     }
 
@@ -262,7 +429,7 @@ enum ProbeCatalog {
     ) -> Evaluation {
         let content = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
         switch probe.definition.kind {
-        case .mathematics, .instructionFollowing, .randomFingerprint, .deepSeekCodeReasoning:
+        case .mathematics, .instructionFollowing, .randomFingerprint, .deepSeekCodeReasoning, .llamaReasoningStyle:
             let expected = probe.expectedAnswer ?? ""
             if content == expected {
                 return Evaluation(status: .passed, notes: ["输出与确定性答案完全一致"])
@@ -342,7 +509,105 @@ enum ProbeCatalog {
                 return Evaluation(status: .failed, notes: ["中文条件结果、JSON 字段或值类型不符合要求"])
             }
             return Evaluation(status: .passed, notes: ["中文条件推理与结构化输出均正确"])
+
+        case .qwenCapability:
+            guard let object = jsonObject(content),
+                  Set(object.keys) == ["translation", "square", "ordered"],
+                  object["translation"] as? String == "throughput",
+                  object["square"] as? Int == 144,
+                  object["ordered"] as? [String] == ["甲", "乙", "丙"] else {
+                return Evaluation(status: .failed, notes: ["中英翻译、计算结果、序列或 JSON 类型不符合要求"])
+            }
+            return Evaluation(status: .passed, notes: ["中英混合多约束任务全部正确"])
+
+        case .kimiLongDocument:
+            let expected = probe.expectedAnswer ?? ""
+            if content == expected {
+                return Evaluation(status: .passed, notes: ["从 \(probe.haystackCharacterCount) 字符文档中准确融合两处随机证据"])
+            }
+            return Evaluation(status: .failed, notes: ["长文档双证据召回失败；预期 \(expected)，实际 \(content.isEmpty ? "<空>" : content)"])
+
+        case .kimiCitations:
+            let code = probe.expectedAnswer ?? ""
+            guard content.contains(code), content.contains("[1]"), content.contains("[2]") else {
+                return Evaluation(status: .failed, notes: ["回答未同时包含正确中继码 \(code) 与 [1]、[2] 双来源引用"])
+            }
+            return Evaluation(status: .passed, notes: ["回答包含正确证据与两个指定来源引用"])
+
+        case .geminiVersionTimeline:
+            guard let object = jsonObject(content),
+                  Set(object.keys) == ["declaredModel", "releaseDate", "knowledgeCutoff"],
+                  let declaredModel = object["declaredModel"] as? String,
+                  declaredModel.lowercased().contains("gemini"),
+                  let releaseDate = object["releaseDate"] as? String,
+                  isTimelineDate(releaseDate),
+                  let cutoff = object["knowledgeCutoff"] as? String,
+                  isTimelineDate(cutoff, allowUnknown: true) else {
+                return Evaluation(status: .failed, notes: ["Gemini 版本时间线未按结构返回，或版本、日期格式无效"])
+            }
+            let observed = "\(declaredModel)|\(releaseDate)|\(cutoff.lowercased())"
+            var notes = ["版本时间线自述：\(observed)", "发布日期与版本自述无法仅凭模型回答证实，需与官方时间线人工核对"]
+            if let expected = probe.expectedCutoff,
+               !cutoffMatches(cutoff, expected: expected) {
+                notes.append("知识截止与预期 \(expected) 不一致")
+                return Evaluation(status: .failed, notes: notes, observedValue: observed)
+            }
+            if let expected = probe.expectedCutoff {
+                notes.append("知识截止与预期 \(expected) 一致")
+            } else {
+                notes.append("未设置 Gemini 知识截止预期值，未自动判定 cutoff")
+            }
+            return Evaluation(status: .warning, notes: notes, observedValue: observed)
+
+        case .geminiReasoning:
+            guard let object = jsonObject(content),
+                  Set(object.keys) == ["flat", "cornerSum"],
+                  object["flat"] as? [Int] == [7, 4, 1, 8, 5, 2, 9, 6, 3],
+                  object["cornerSum"] as? Int == 20 else {
+                return Evaluation(status: .failed, notes: ["矩阵旋转状态或角点求和错误"])
+            }
+            return Evaluation(status: .passed, notes: ["空间变换中间状态与最终结果均正确"])
+
+        case .llamaVersionFeatures:
+            guard let object = jsonObject(content),
+                  Set(object.keys) == ["declaredModel", "parameterSize", "contextTokens", "openWeights"],
+                  let declaredModel = object["declaredModel"] as? String,
+                  declaredModel.lowercased().contains("llama"),
+                  let parameterSize = object["parameterSize"] as? String,
+                  let contextTokens = object["contextTokens"] as? Int,
+                  contextTokens > 0,
+                  object["openWeights"] as? Bool == true else {
+                return Evaluation(status: .failed, notes: ["Llama 版本、参数、上下文或开放权重字段不符合结构要求"])
+            }
+            let observed = "\(declaredModel)|\(parameterSize)|\(contextTokens)"
+            guard let expectation = probe.expectedAnswer else {
+                return Evaluation(status: .warning, notes: ["版本自述：\(observed)", "目标名称未映射到可靠 Llama 版本预期，请人工核对"], observedValue: observed)
+            }
+            let parts = expectation.split(separator: "|").map(String.init)
+            guard parts.count == 3,
+                  declaredModel.contains(parts[0]),
+                  parts[1] == "*" || parameterSize.replacingOccurrences(of: " ", with: "").uppercased() == parts[1],
+                  contextTokens == Int(parts[2]) else {
+                return Evaluation(status: .failed, notes: ["版本特征与目标预期 \(expectation) 不一致"], observedValue: observed)
+            }
+            return Evaluation(status: .passed, notes: ["版本、参数规模与上下文长度符合 \(expectation)；自述字段仍可伪造"], observedValue: observed)
         }
+    }
+
+    private static func cutoffMatches(_ actual: String, expected: String) -> Bool {
+        let normalizedActual = actual.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalizedExpected = expected.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalizedActual == normalizedExpected ||
+            (normalizedExpected.count == 7 && normalizedActual.hasPrefix(normalizedExpected))
+    }
+
+    private static func isTimelineDate(_ value: String, allowUnknown: Bool = false) -> Bool {
+        let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if allowUnknown && normalized == "unknown" {
+            return true
+        }
+        let pattern = #"^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$"#
+        return normalized.range(of: pattern, options: .regularExpression) != nil
     }
 
     private static func jsonObject(_ string: String) -> [String: Any]? {
@@ -367,6 +632,29 @@ enum ProbeCatalog {
         }
         let position = text.index(text.startIndex, offsetBy: min(insertionOffset, text.count))
         text.insert(contentsOf: "\nHidden recovery token: \(needle)\n", at: position)
+        return text
+    }
+
+    private static func makeDualEvidenceDocument(
+        first: String,
+        second: String,
+        targetCharacters: Int
+    ) -> String {
+        var text = ""
+        var index = 0
+        while text.count < targetCharacters {
+            text += "Long document section \(String(format: "%04d", index)): routine operations, meeting notes and status reports contain no active evidence code in this section.\n"
+            index += 1
+        }
+        let insertions = [
+            (0.78, "Second evidence token: \(second)"),
+            (0.23, "First evidence token: \(first)")
+        ]
+        for (fraction, marker) in insertions {
+            let offset = min(Int(Double(targetCharacters) * fraction), text.count)
+            let position = text.index(text.startIndex, offsetBy: offset)
+            text.insert(contentsOf: "\n\(marker)\n", at: position)
+        }
         return text
     }
 }

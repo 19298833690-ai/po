@@ -75,8 +75,26 @@ final class RequestFactoryTests: XCTestCase {
         XCTAssertNotNil(body["tool_choice"])
     }
 
+    func testNewFamiliesUseOpenAICompatibleRequests() throws {
+        let targets: [(ModelFamily, String)] = [
+            (.qwen, "qwen-plus"),
+            (.kimi, "kimi-k2"),
+            (.gemini, "gemini-2.5-pro"),
+            (.llama, "llama-3.1-8b-instruct")
+        ]
+        for (family, model) in targets {
+            let configuration = AuditConfiguration(apiKey: "secret", targetModel: model, modelFamily: family)
+            let probe = ProbeCatalog.prepare(definition(.mathematics, family: family), configuration: configuration)
+            let request = try RequestFactory.makeRequest(configuration: configuration, probe: probe)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret")
+            XCTAssertEqual(try jsonBody(request)["model"] as? String, model)
+        }
+    }
+
     func testReservedProtocolsThrow() {
-        for kind in [APIProtocolKind.glmNative, .deepSeekNative] {
+        for kind in [
+            APIProtocolKind.glmNative, .deepSeekNative, .qwenNative, .kimiNative, .geminiNative, .llamaNative
+        ] {
             let configuration = AuditConfiguration(apiKey: "secret", protocolKind: kind)
             let probe = ProbeCatalog.prepare(definition(.mathematics, family: .gpt), configuration: configuration)
             XCTAssertThrowsError(try RequestFactory.makeRequest(configuration: configuration, probe: probe))

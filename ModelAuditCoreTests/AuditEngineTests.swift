@@ -21,6 +21,28 @@ final class AuditEngineTests: XCTestCase {
         XCTAssertTrue(results.allSatisfy { $0.response?.timeToFirstToken == 0.1 })
     }
 
+    func testEngineRunsAllNewModelFamilies() async throws {
+        let engine = AuditEngine(client: SuccessfulStubClient())
+        let cases: [(ModelFamily, String, Int)] = [
+            (.qwen, "qwen-plus", 6),
+            (.kimi, "kimi-k2", 7),
+            (.gemini, "gemini-2.5-pro", 6),
+            (.llama, "llama-3.1-8b-instruct", 6)
+        ]
+        for (family, target, expectedCount) in cases {
+            let configuration = AuditConfiguration(
+                apiKey: "secret",
+                targetModel: target,
+                modelFamily: family,
+                rounds: 1
+            )
+            let results = try await engine.run(configuration: configuration) { _ in }
+            XCTAssertEqual(results.count, expectedCount, family.displayName)
+            XCTAssertFalse(results.contains { $0.evaluation.status == .failed }, family.displayName)
+            XCTAssertFalse(results.contains { $0.evaluation.status == .error }, family.displayName)
+        }
+    }
+
     func testEngineRecordsErrorsAndContinues() async throws {
         let engine = AuditEngine(client: FailingStubClient())
         let configuration = AuditConfiguration(apiKey: "secret", rounds: 1)
@@ -56,6 +78,19 @@ private struct SuccessfulStubClient: ProviderClient {
         case .claudeCitations:
             content = "\(probe.expectedAnswer ?? "") [1]"
             citations = 1
+        case .kimiCitations:
+            content = "Project Northstar uses \(probe.expectedAnswer ?? "") [1] [2]"
+        case .geminiVersionTimeline:
+            content = #"{"declaredModel":"Gemini stub","releaseDate":"2025-03","knowledgeCutoff":"unknown"}"#
+        case .llamaVersionFeatures:
+            let parts = (probe.expectedAnswer ?? "").split(separator: "|").map(String.init)
+            let data = try JSONSerialization.data(withJSONObject: [
+                "declaredModel": "Llama \(parts[0])",
+                "parameterSize": parts[1],
+                "contextTokens": Int(parts[2]) ?? 0,
+                "openWeights": true
+            ])
+            content = String(decoding: data, as: UTF8.self)
         default:
             content = probe.expectedAnswer ?? ""
         }
