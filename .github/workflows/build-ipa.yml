@@ -1,0 +1,75 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Show build environment
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Test core logic
+        run: swift test
+
+      - name: Build iOS app without signing
+        run: |
+          xcodebuild \
+            -project ModelAudit.xcodeproj \
+            -scheme ModelAudit \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            DEVELOPMENT_TEAM='' \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/ModelAudit.app"
+          test -d "$APP_PATH"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          (
+            cd build/ipa
+            zip -qry ../../ModelAudit-unsigned.ipa Payload
+          )
+          unzip -t ModelAudit-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ModelAudit-unsigned-${{ github.sha }}
+          path: ModelAudit-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attach IPA to tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ModelAudit-unsigned.ipa
+          generate_release_notes: true
+
+      - name: Write build summary
+        run: |
+          {
+            echo 'Unsigned IPA packaging completed.'
+            echo 'The IPA must be signed with your own Apple ID or development certificate before installation.'
+          } >> "$GITHUB_STEP_SUMMARY"
