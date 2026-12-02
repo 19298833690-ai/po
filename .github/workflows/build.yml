@@ -1,0 +1,125 @@
+name: Build & Publish
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      package_scheme:
+        description: "Theos 打包方案：留空=rootful，可填 rootless"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUILD_BRANCH: builds
+
+jobs:
+  build:
+    name: Theos 编译并推送产物
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 安装 Theos
+        uses: Randomblock1/theos-action@v1
+
+      - name: 读取包信息
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG="$(awk -F': ' '/^Package:/{print $2; exit}' control 2>/dev/null || true)"
+          VER="$(awk -F': ' '/^Version:/{print $2; exit}' control 2>/dev/null || true)"
+          if [ -z "${VER}" ]; then
+            VER="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          fi
+          PKG="${PKG:-unknown}"
+          VER="${VER:-0.0.0}"
+          SHA="$(git rev-parse --short HEAD)"
+          {
+            echo "package=$PKG"
+            echo "version=$VER"
+            echo "sha=$SHA"
+          } >> "$GITHUB_OUTPUT"
+          echo "### ${PKG} ${VER} (${SHA})" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 编译并打包 .deb
+        shell: bash
+        env:
+          INPUT_SCHEME: ${{ github.event.inputs.package_scheme }}
+        run: |
+          set -euo pipefail
+          ARGS=(FINALPACKAGE=1)
+          if [ -n "${INPUT_SCHEME}" ]; then
+            ARGS+=("THEOS_PACKAGE_SCHEME=${INPUT_SCHEME}")
+          fi
+          make clean || true
+          make package "${ARGS[@]}"
+
+          mkdir -p "$RUNNER_TEMP/out"
+          if [ -d packages ]; then
+            find packages -maxdepth 1 -type f -name '*.deb' -exec cp -v {} "$RUNNER_TEMP/out/" \;
+          fi
+          if ! ls "$RUNNER_TEMP"/out/*.deb >/dev/null 2>&1; then
+            echo "::error::未生成 .deb，请确认仓库根目录存在 Makefile / control 且可执行 make package"
+            exit 1
+          fi
+          ls -lh "$RUNNER_TEMP/out"
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.sha }}
+          path: ${{ runner.temp }}/out/*.deb
+          if-no-files-found: error
+
+      - name: 推送到 builds 分支
+        shell: bash
+        env:
+          PACKAGE: ${{ steps.meta.outputs.package }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          SHORT_SHA: ${{ steps.meta.outputs.sha }}
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git fetch origin "$BUILD_BRANCH" 2>/dev/null || true
+          if git rev-parse --verify --quiet "origin/$BUILD_BRANCH" >/dev/null; then
+            git checkout -B "$BUILD_BRANCH" "origin/$BUILD_BRANCH"
+          else
+            git checkout --orphan "$BUILD_BRANCH"
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+
+          rm -rf deb
+          mkdir -p deb
+          cp "$RUNNER_TEMP"/out/*.deb deb/
+
+          {
+            echo "package: ${PACKAGE}"
+            echo "version: ${VERSION}"
+            echo "commit:  ${GITHUB_SHA}"
+            echo "built:   $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+            echo "run:     ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } > build-info.txt
+
+          git add -A deb build-info.txt
+          if git diff --cached --quiet; then
+            echo "产物无变化，跳过提交"
+            exit 0
+          fi
+          git commit -m "build: ${PACKAGE} ${VERSION} (${SHORT_SHA})"
+          git push origin "$BUILD_BRANCH"
