@@ -1,0 +1,9 @@
+Package: com.po.tweak
+Name: Po
+Version: 0.0.1
+Architecture: iphoneos-arm
+Description: Po tweak built by CI
+Maintainer: po
+Author: po
+Section: Tweaks
+Depends: mobilesubstrate
