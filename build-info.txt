@@ -1,0 +1,5 @@
+package: com.po.tweak
+version: 0.0.1
+commit:  9012a4d6295924661abbaf98565d441fc10e8a02
+built:   2026-12-02T09:31:56Z
+run:     https://github.com/19298833690-ai/po/actions/runs/46851715710
